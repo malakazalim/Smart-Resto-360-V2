@@ -1,0 +1,16 @@
+ Dossier : D:\Bureau\PFA_S9\dataset_v2
+- ZIP : D:\Bureau\PFA_S9\dataset_v2.zip — 673 Mo, intégrité vérifiée (24 791 entrées)
+- Script utilisé : D:\Bureau\PFA_S9\build_dataset_v2.py
+Split	Images
+train	8 935
+valid	2 390
+test	1 070
+data.yaml inclus :
+path: .
+train: train/images
+val: valid/images
+test: test/images
+nc: 5
+names: ['client', 'serveur', 'table_vide', 'table_occupee', 'table_a_debarrasser']
+Annotations finales : client=21 709, serveur=2 609, table_vide=25 405, table_occupee=16 543, table_a_debarrasser=4 562.
+Dossiers ignorés : PFA_S9 (doublon de Dirty Table) et universal-dirty-tables.v2i.yolov8 (classes illisibles).

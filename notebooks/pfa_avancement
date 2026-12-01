@@ -1,0 +1,135 @@
+Sources retenues : dataclients1, dataetattable, Restaurant Tables.v1i.yolov8, Dirty Table.v1-v1.yolov8, 
+Restaurant Detection.v1i.yolov8, Clean Table.v4i.yolov8, ---- B8 09.05.v2i.yolov8
+//////
+Exécute les cellules dans l’ordre :
+Ordre	Cellule	Action
+1	!nvidia-smi	Vérifie que le GPU T4 apparaît
+2	pip install ultralytics	Installe YOLO
+3	drive.mount('/content/drive')	Monte ton Drive
+4	Cellule Option A modifiée	Copie + dézippe dataset_v2.zip
+5	Option B Roboflow	Ne pas exécuter (laissée en commentaire)
+6	Correction data.yaml	Exécute telle quelle
+7	Entraînement yolo ... mode=train	Lance l’apprentissage
+8	Validation / export	À exécuter après
+////////
+On est en S4 — Baseline (code + métriques) (plan débuté ~2/11, aujourd'hui 24/11). 
+La S3 « Données » est bouclée : dataset_v2 (8 935 train / 2 390 val / 1 070 test) a été finalisé aujourd'hui, 
+donc tu passes au premier entraînement YOLO et à ses métriques.
+/////
+1er entrainement google coolab
+reprendre l entrainement dans kaggle/code
+changer le fichiers de data v2 zip pour qu il marche et s importe bien dans google colb
+////// suites a realiser 
+Cellule 1 — GPU (vérif)
+!nvidia-smi
+Cellule 2 — Installation / imports
+!pip install -q ultralytics
+import glob, json, shutil, yaml
+from pathlib import Path
+from datetime import datetime
+from ultralytics import YOLO
+import ultralytics
+ultralytics.checks()
+Cellule 3 — Monter Google Drive
+from google.colab import drive
+drive.mount('/content/drive')
+Cellule 4 — Chemins + vérification entraînement terminé
+RUN_DIR = Path('/content/drive/MyDrive/smart_resto_runs')
+RUN_NAME = 'yolo11n_v1'
+RUN_PATH = RUN_DIR / RUN_NAME
+WEIGHTS = RUN_PATH / 'weights'
+BEST = WEIGHTS / 'best.pt'
+LAST = WEIGHTS / 'last.pt'
+DATASET_ZIP = Path('/content/drive/MyDrive/restaurant.v1i.yolov11.zip')
+
+# Dossier livrable final (baseline)
+EXPORT_DIR = RUN_DIR / f'{RUN_NAME}_baseline_livrables'
+EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+print('RUN_PATH exists:', RUN_PATH.exists())
+print('BEST exists:', BEST.exists(), BEST)
+print('LAST exists:', LAST.exists(), LAST)
+print('results.csv exists:', (RUN_PATH / 'results.csv').exists())
+assert BEST.exists(), f'best.pt introuvable: {BEST}'
+assert DATASET_ZIP.exists(), f'Zip dataset introuvable: {DATASET_ZIP}'
+print('OK - entraînement/livrables source détectés.')
+Cellule 5 — Recréer dataset + corriger data.yaml
+!rm -rf /content/dataset && mkdir -p /content/dataset
+!cp "{DATASET_ZIP}" /content/dataset/
+!unzip -q /content/dataset/restaurant.v1i.yolov11.zip -d /content/dataset
+
+candidates = glob.glob('/content/dataset/**/data.yaml', recursive=True)
+assert candidates, 'data.yaml introuvable'
+DATA_YAML = Path(candidates[0])
+ROOT = DATA_YAML.parent
+cfg = yaml.safe_load(DATA_YAML.read_text())
+cfg['path'] = str(ROOT)
+cfg['train'] = 'train/images'
+cfg['val'] = 'valid/images'
+cfg['test'] = 'test/images'
+DATA_YAML.write_text(yaml.safe_dump(cfg, sort_keys=False))
+print('DATA_YAML:', DATA_YAML)
+print(DATA_YAML.read_text())
+Cellule 6 — Évaluation test (sans réentraînement)
+model = YOLO(str(BEST))
+metrics = model.val(
+    data=str(DATA_YAML),
+    split='test',
+    imgsz=640,
+    batch=16,
+    project=str(EXPORT_DIR),
+    name='test_eval',
+    exist_ok=True,
+    plots=True,
+    save_json=True
+)
+
+test_summary = {
+    'run': str(RUN_PATH),
+    'best_pt': str(BEST),
+    'data_yaml': str(DATA_YAML),
+    'split': 'test',
+    'map50': float(metrics.box.map50),
+    'map50_95': float(metrics.box.map),
+    'precision': float(metrics.box.mp),
+    'recall': float(metrics.box.mr),
+    'timestamp': datetime.now().isoformat(),
+}
+print(json.dumps(test_summary, indent=2))
+(Path(EXPORT_DIR) / 'test_metrics_summary.json').write_text(json.dumps(test_summary, indent=2))
+Cellule 7 — Rassembler les fichiers finaux pour baseline
+# Copie des artefacts d'entraînement
+train_artifacts = [
+    'weights/best.pt', 'weights/last.pt', 'results.csv', 'args.yaml',
+    'results.png', 'confusion_matrix.png', 'confusion_matrix_normalized.png',
+    'BoxF1_curve.png', 'BoxP_curve.png', 'BoxR_curve.png', 'BoxPR_curve.png',
+    'labels.jpg', 'labels_correlogram.jpg', 'train_batch0.jpg', 'val_batch0_pred.jpg'
+]
+dest_train = EXPORT_DIR / 'training_artifacts'
+dest_train.mkdir(parents=True, exist_ok=True)
+for rel in train_artifacts:
+    src = RUN_PATH / rel
+    if src.exists():
+        shutil.copy2(src, dest_train / src.name)
+        print('copied', src.name)
+
+# Copie du data.yaml utilisé
+shutil.copy2(DATA_YAML, EXPORT_DIR / 'data_used.yaml')
+
+# Zip final
+zip_base = RUN_DIR / f'{RUN_NAME}_baseline_livrables'
+zip_path = shutil.make_archive(str(zip_base), 'zip', root_dir=str(EXPORT_DIR))
+print('ZIP LIVRABLE:', zip_path)
+Cellule 8 — Vérification finale
+print('=== Livrables ===')
+for p in sorted(EXPORT_DIR.rglob('*')):
+    if p.is_file():
+        size_mb = p.stat().st_size / (1024*1024)
+        print(f'{size_mb:8.2f} MB  {p.relative_to(EXPORT_DIR)}')
+
+# Vérification minimale
+required = [EXPORT_DIR / 'training_artifacts' / 'best.pt',
+            EXPORT_DIR / 'test_metrics_summary.json']
+missing = [str(p) for p in required if not p.exists()]
+assert not missing, f'Manquants: {missing}'
+print('\nOK - prêt pour baseline. Fichiers dans:', EXPORT_DIR)

@@ -1,0 +1,40 @@
+# Python / env
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv/
+.venv_*/
+env/
+.pkgs/
+.tmp/
+.env
+.env.*
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Donnees generees / volumineuses (regenerables via scripts/make_mock_data.py)
+data/sample_events.jsonl
+data/sample_e2e.jsonl
+data/kafka_out.jsonl
+data/gold_hourly.json
+data/gold_tables.json
+data/predictions.json
+
+# Modeles / artefacts lourds (stocker hors Git: Drive/Kaggle/Releases)
+*.pt
+*.onnx
+*.engine
+runs/
+wandb/
+
+# Docker / local
+*.log

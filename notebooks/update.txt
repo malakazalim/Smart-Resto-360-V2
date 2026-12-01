@@ -1,0 +1,110 @@
+PROJET DE FIN D'ANNÉE (PFA) 2026
+2027
+SMART RESTO 360 (Version 2.0)
+Équipe : Malak AZALIM & Mouad RAJI | Encadrant : Nadir YOUNESS
+Domaines : Computer Vision, Big Data, Machine Learning Prédictif
+Établissement : EMSI 5ème Année Ingénierie
+1. Contexte et Refonte Stratégique
+Suite aux évaluations intermédiaires, l'architecture du projet "Smart Resto 360" a été entièrement
+repensée pour répondre aux exigences industrielles d'un système d'information de niveau 5ème
+année. L'objectif n'est plus seulement de détecter des objets dans une vidéo statique, mais de
+déployer un pipeline Big Data temps réel de bout en bout.
+Le système doit être capable de traiter un flux continu provenant de caméras de vidéosurveillance
+(CCTV), d'analyser le comportement spatial des individus (tracking de mouvement), de stocker
+intelligemment cette volumétrie de données (NoSQL), et de fournir une double valeur métier : des
+alertes opérationnelles immédiates et des prédictions d'affluence (Machine Learning).
+2. Évolution de l'Architecture Technique
+La transition de la V1 (Prototype Batch) à la V2 (Système Temps Réel Distribué) illustre la montée en
+compétence sur l'intégration des technologies Data & IA.
+Cahier des Charges PFA - Smart Resto 360 (V2)
+Page 1 of 4
+2.1. L'Ancienne Architecture (V1 - Obsolète)
+Figure 1: Architecture V1 - Traitement statique et séquentiel
+La première itération se limitait à l'ingestion de fichiers MP4 préenregistrés. Le modèle YOLOv8
+effectuait une détection basique sans notion de temps ni de suivi. Les données transitaient
+directement vers PySpark sans gestion de flux continu, ce qui limitait l'exploitation métier à de la
+simple visualisation a posteriori.
+2.2. La Nouvelle Architecture (V2 - Cible Validée)
+Figure 2: Architecture V2 - Flux temps réel, Tracking, NoSQL et ML Prédictif
+Cahier des Charges PFA - Smart Resto 360 (V2) Page 2 of 4
+Valeur Ajoutée Technologique (Les 4 Piliers) :
+Input RTSP : Remplacement du MP4 par une écoute réseau de type
+cv2.VideoCapture("rtsp://ip_camera") pour simuler l'intégration avec le système
+CCTV du restaurant.
+Mouvement & Tracking (DeepSORT) : YOLO est désormais couplé à un algorithme de
+suivi (DeepSORT/ByteTrack) permettant de suivre l'ID unique d'un client et de calculer son
+temps de présence réel.
+Ingestion Continue (Kafka) & Stockage (MongoDB) : Un broker Kafka absorbe les
+inférences IA en temps réel, évitant la perte de paquets. Après traitement PySpark, la couche
+Gold est historisée dans une base NoSQL MongoDB.
+Machine Learning Prédictif : Ajout d'un modèle Scikit-learn (ex: Random Forest) qui lit
+l'historique MongoDB pour anticiper les pics d'affluence.
+3. Résolution des Défis Data & Computer Vision
+3.1. Stratégie d'Enrichissement des Données (Mitigation des 1053 images)
+Le volume initial de 1053 images est insuffisant pour garantir la robustesse du modèle. Nous
+déploierons une stratégie en 3 phases pour consolider le dataset :
+1. Data Augmentation Avancée : Multiplication par 3 du dataset via Roboflow (variations de
+luminosité sévères, flou de mouvement, bruit gaussien) pour simuler la qualité CCTV.
+2. Fusion de Datasets (Merge) : Intégration de datasets publics Kaggle/Roboflow Universe
+spécialisés dans la vue plongeante (overhead CCTV person detection).
+3. Génération Synthétique : Si des classes spécifiques s'avèrent minoritaires lors de
+l'évaluation du modèle, nous générerons des images d'appoint (Synthèse) pour rééquilibrer les
+pondérations.
+3.2. Catégorisation Complexe (Staff vs Clients)
+Le modèle ne se contente plus de détecter une "Personne". Les classes d'entraînement sont redéfinies
+pour répondre au besoin métier par l'analyse visuelle des attributs (ex: port d'un tablier ou code
+couleur de l'uniforme) :
+Classes cibles : client, serveur, table_vide, table_occupee, table_a_debarrasser.
+Cahier des Charges PFA - Smart Resto 360 (V2)
+Page 3 of 4
+3.3. Logique Spatio-Temporelle (L'Algorithme de Débarrassage)
+L'intégration de DeepSORT permet d'introduire la notion de "durée". L'algorithme définit des
+polygones virtuels autour de chaque table. Si le tracker identifie que des clients ont séjourné dans
+la zone de la Table N°4 pendant plus de 30 minutes, puis que leur ID de tracking quitte
+définitivement la zone, l'état de la table bascule automatiquement en table_a_debarrasser. Cet
+état est maintenu jusqu'à ce que le tracker détecte l'entrée d'un serveur dans cette même zone.
+4. Pipeline Big Data et Modélisation Prédictive
+4.1. Architecture de la Donnée (Medallion via PySpark)
+Couche
+Bronze
+(Raw)
+Silver
+(Clean)
+Couche
+Gold
+Technologie
+Apache Kafka +
+JSON
+PySpark
+(Streaming)
+Description des Traitements
+Réception du flàux brut en temps réel. Données non filtrées contenant
+tous les événements d'inférence (y compris les faux positifs).
+Filtrage du bruit (ex: clients ne faisant que traverser la salle sans
+s'arrêter). Calcul des durées nettes d'occupation par table.
+Technologie
+(Aggregated)
+MongoDB
+(NoSQL)
+Description des Traitements
+Agrégation métier (Taux de rotation par heure, temps d'attente
+moyen). Données structurées pour requêtage rapide.
+4.2. Intégration du Machine Learning Prédictif
+Pour valider le volet "Data Science" du PFA, les données de la couche Gold ne servent pas
+uniquement à l'affichage. Un script Python (Scikit-learn / XGBoost) sera entraîné sur l'historique
+d'occupation stocké dans MongoDB. L'objectif est d'effectuer des régressions temporelles pour
+prédire le flux client des jours suivants. Cela permet au gérant de réaliser un Data-driven staffing
+(optimisation des plannings des serveurs).
+5. Valorisation du Projet : Fonctionnalités Métier (ROI)
+Le succès technologique de Smart Resto 360 se traduit par des fonctionnalités directement
+génératrices de revenus et d'économies pour le restaurateur, présentées via un Dashboard interactif :
+Alerte "Rotation critique" : Déclenchement d'une notification push ou visuelle lorsqu'une
+table passe à l'état table_a_debarrasser. Chaque minute gagnée au nettoyage augmente le
+nombre d'assises possibles par service (Chiffre d'Affaires).
+Alerte "Table inactive / Oubliée" : Si une table est table_occupee mais qu'aucun
+mouvement de serveur n'est détecté à proximité pendant 20 minutes, une alerte est envoyée au
+maître d'hôtel pour relancer le service (Satisfaction client).
+Tableau de Bord Accueil : Plan de salle numérique alimenté en temps réel, permettant à
+l'hôtesse d'assigner les tables entrantes sans balayer la salle visuellement, réduisant les files
+d'attente à l'entrée.
+Cahier des Charges PFA - Smart Resto 360 (V2)
