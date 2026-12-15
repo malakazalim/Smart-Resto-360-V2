@@ -1,0 +1,106 @@
+{
+  "n_images_test": 250,
+  "modele": "D:\\Bureau\\PFA_S9\\last.pt",
+  "balayage": [
+    {
+      "seuil": 0.1,
+      "precision": 0.6261,
+      "rappel": 0.9293,
+      "f1": 0.7481,
+      "tp": 1748,
+      "fp": 1044,
+      "fn": 133
+    },
+    {
+      "seuil": 0.15,
+      "precision": 0.7022,
+      "rappel": 0.9149,
+      "f1": 0.7946,
+      "tp": 1721,
+      "fp": 730,
+      "fn": 160
+    },
+    {
+      "seuil": 0.2,
+      "precision": 0.7747,
+      "rappel": 0.9011,
+      "f1": 0.8331,
+      "tp": 1695,
+      "fp": 493,
+      "fn": 186
+    },
+    {
+      "seuil": 0.25,
+      "precision": 0.8206,
+      "rappel": 0.8873,
+      "f1": 0.8526,
+      "tp": 1669,
+      "fp": 365,
+      "fn": 212
+    },
+    {
+      "seuil": 0.3,
+      "precision": 0.8412,
+      "rappel": 0.8729,
+      "f1": 0.8568,
+      "tp": 1642,
+      "fp": 310,
+      "fn": 239
+    },
+    {
+      "seuil": 0.35,
+      "precision": 0.8502,
+      "rappel": 0.8596,
+      "f1": 0.8549,
+      "tp": 1617,
+      "fp": 285,
+      "fn": 264
+    },
+    {
+      "seuil": 0.4,
+      "precision": 0.8603,
+      "rappel": 0.8448,
+      "f1": 0.8525,
+      "tp": 1589,
+      "fp": 258,
+      "fn": 292
+    },
+    {
+      "seuil": 0.45,
+      "precision": 0.8701,
+      "rappel": 0.8187,
+      "f1": 0.8436,
+      "tp": 1540,
+      "fp": 230,
+      "fn": 341
+    },
+    {
+      "seuil": 0.5,
+      "precision": 0.8794,
+      "rappel": 0.7788,
+      "f1": 0.8261,
+      "tp": 1465,
+      "fp": 201,
+      "fn": 416
+    },
+    {
+      "seuil": 0.6,
+      "precision": 0.9008,
+      "rappel": 0.6757,
+      "f1": 0.7722,
+      "tp": 1271,
+      "fp": 140,
+      "fn": 610
+    }
+  ],
+  "meilleur_f1": {
+    "seuil": 0.3,
+    "precision": 0.8412,
+    "rappel": 0.8729,
+    "f1": 0.8568,
+    "tp": 1642,
+    "fp": 310,
+    "fn": 239
+  },
+  "note": "F1 calcule sur sous-echantillon aleatoire du split test (IoU>=0,5). Sur CCTV eloignee (personnes petites), preferer un seuil legerement plus bas (0,25)."
+}

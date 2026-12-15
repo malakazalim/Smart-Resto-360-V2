@@ -354,6 +354,8 @@ def video_zone():
     )
     st.caption(f"Parametres actuels — confiance : **{conf}** · profil tables : **{tables_profile}** · "
                f"mode : **{mode}** · frames/s analysees : **{sample_fps}**")
+    st.caption("Modele YOLO11n v2 (test officiel) : **Precision 84,5 % · Rappel 82,8 % · mAP50 87,2 %** — "
+               "seuil optimal mesure (balayage F1) : **0,30** ; camera CCTV lointaine : **0,25** (bouton ci-dessus).")
     with st.expander("Modele YOLO"):
         model_path = st.text_input("Chemin du modele", value=str(MODEL_PATH))
 
