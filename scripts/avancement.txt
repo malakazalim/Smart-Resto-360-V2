@@ -251,3 +251,11 @@ Tests: 10/10 OK. Rappel: fermer/rouvrir l'onglet pour repartir sur une session n
   presentation/recap_chiffres.md (tous les chiffres + commandes demo).
 - Git: commits 932c6d7 (+ suivi §15) pousses sur github.com/malakazalim/Smart-Resto-360-V2 (main).
   data/ et PDF de revision laisses non suivis (volumineux/specifiques).
+
+16. AJOUT 15/12/2026 - PDF elegant rose poudre d'avancement hebdomadaire
+- presentation/Smart_Resto_360_avancement_15-12-2026.pdf (4 pages, genere par scripts/make_pdf_avancement.py):
+  p1 couverture + KPIs (mAP50 87,2% · 105 clients CCTV · 110 tables occupees · 10/10 tests),
+  p2 tableau Avant (Sem.1-7, ~73%) vs Apres cette semaine (global 78% avec rapport, ~88% technique hors rapport),
+  p3 preuves en images (mAP50 par classe, timeline CCTV en secondes, avant/apres calibration), ML reel,
+  p4 DERNIERE PAGE: lancement complet devant l'encadrant pas a pas (preparation, commande streamlit,
+     choix source/profil/seuil, deroule de la demo, commandes CLI pipeline, secours si 0 detection).
