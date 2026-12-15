@@ -239,3 +239,15 @@ Correction dashboard.py:
 - Avertissement explicite si un run produit 0 detection (explique le seuil et le remede).
 Validation AppTest: session simulee a vt_conf=0.9 -> clic preset -> slider=0.25, 0 exception.
 Tests: 10/10 OK. Rappel: fermer/rouvrir l'onglet pour repartir sur une session neuve.
+
+15. AJOUT 15/12/2026 - ML recalib re sur reel + slides demo + push GitHub
+- scripts/recalibrate_ml_real.py: RandomForest (nowcasting occupation par table) entraine sur
+  565 echantillons reels (3 sessions video). Holdout temporel CCTV: accuracy 0.899 / F1 0.80
+  (baseline persistance 0.874). GroupKFold (session,table): 0.880 / F1 0.485 (la persistance gagne
+  en accuracy sur groupes - limite volume assumee, 1 seule session positive).
+  Sorties: data/ml_reel_modele.pkl, presentation/ml_reel_resultats.json.
+- scripts/make_slides.py: presentation/Smart_Resto_360_demo_15-12-2026.pptx (7 slides, notes orateur),
+  graphiques presentation/charts/ (mAP50 par classe, timeline CCTV, avant/apres calibration),
+  presentation/recap_chiffres.md (tous les chiffres + commandes demo).
+- Git: commits 932c6d7 (+ suivi §15) pousses sur github.com/malakazalim/Smart-Resto-360-V2 (main).
+  data/ et PDF de revision laisses non suivis (volumineux/specifiques).
