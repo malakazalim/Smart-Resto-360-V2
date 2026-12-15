@@ -1,0 +1,241 @@
+Smart Resto 360 - Version 2
+Fiche de revision finale - du debut du projet jusqu'a maintenant
+PFA 2026/2027 | EMSI 5eme annee Ingenierie
+Encadrant: Nadir YOUNESS | Equipe: Malak AZALIM & Mouad RAJI
+1. Resume du projet (depuis le debut)
+Smart Resto 360 est un systeme intelligent pour la gestion de salle de restaurant. V1 (prototype) : detection sur videos MP4
+preenregistrees, sans flux continu ni tracking temporel. V2 (cible actuelle) : pipeline Big Data temps reel de bout en bout 
+CCTV/RTSP, YOLO + tracking, Kafka, PySpark Medallion, MongoDB, alertes metier, ML predictif et dashboard.- Probleme metier : optimiser rotation des tables, service, attente client et staffing.- Classes cibles : client, serveur, table_vide, table_occupee, table_a_debarrasser.- Valeur ROI : alerte rotation critique, alerte table oubliee, plan de salle temps reel, prediction affluence.
+2. Ce que le prof attend (Cahier V2)
+Pilier V2 Attendu Preuve dans le Git
+Input RTSP/CCTV Flux camera continu (RTSP/webcam/video) src/inference_rtsp.py
+Tracking YOLO + ByteTrack, ID unique, duree presence src/inference_rtsp.py (model.track)
+Logique table Polygones, sejour > 30 min, table_a_debarrasser TableStateMachine, config.py
+Kafka + MongoDB Ingestion continue + historisation NoSQL kafka_producer/consumer.py, docker-compose.yml
+Medallion PySpark Bronze brut -> Silver filtre -> Gold agrege src/spark_medallion.py
+ML predictif Historique Gold/Mongo, prediction affluence, staffing src/ml_predict.py
+Metier/ROI Rotation critique, table inactive/oubliee, plan salle src/alerts.py, src/dashboard.py
+3. Etapes realisees (debut -> maintenant)
+Depot GitHub: https://github.com/malakazalim/Smart-Resto-360-V2.git
+Depose: .gitignore, docker-compose.yml, requirements.txt, src/, scripts/, tests/, notebooks/.
+Non depose (volumineux/genere): data/, .pt, datasets zip, .pkgs, .tmp, __pycache__.
+Etape Ce qui a ete fait Statut
+Contrat/data 5 classes + schema JSON TableEvent + config 8 tables/polygones Fait
+YOLO v2 YOLO11n, reprise 86->100, eval test finale livree (zip livrables) 100% livre
+Sem.4 Inference RTSP/video, ByteTrack, mapping bbox->table, machine d'etats, JSONL Bronze Code+tests logique OK
+Sem.5 Kafka Producer/consumer, docker-compose Kafka KRaft + Mongo + mongo-express Code OK, E2E Docker a
+refaire
+Sem.6 Medallion Bronze->Silver->Gold, Spark+pandas, last_seen/last_server, push Mongo 100% valide
+Sem.7 Alertes rotation_critique + table_inactive (>20 min sans serveur) 100% valide
+Sem.7 ML RandomForest, features temps, leave-one-day-out, prediction J+1, staffing Valide sur mock
+Sem.7 Dashboard Plan salle, KPIs, affluence horaire, alertes, detail tables Code pret
+Tests Tests unittest: schema, Sem4, Sem6, mongomock, alertes, ML 10/10 OK
+Page 1/3 - Preparation soutenance PFA
+Smart Resto 360 V2 - Fiche revision finale Malak AZALIM & Mouad RAJI
+4. Resultats YOLO v2 (test final)
+Run: /content/drive/MyDrive/smart_resto_runs/yolo11n_v2_5cls
+Evaluation: split=test, 1070 images, 8456 instances, imgsz 640.
+Global test: P=0.845 | R=0.828 | mAP50=0.872 | mAP50-95=0.534
+Livrable: yolo11n_v2_5cls_livrables.zip (best.pt, last.pt, results, courbes, test_eval, predictions.json).
+Classe P R mAP50 mAP50-95 Instances
+all 0.845 0.828 0.872 0.534 8456
+client 0.840 0.929 0.911 0.474 2223
+serveur 0.859 0.900 0.899 0.572 249
+table_vide 0.877 0.817 0.904 0.661 3467
+table_occupee 0.891 0.826 0.911 0.655 2275
+table_a_debarrasser 0.756 0.667 0.735 0.307 242
+Point a expliquer au prof: table_a_debarrasser est la classe la plus difficile (peu d'exemples, etat visuel proche des autres).
+5. Interface / demo
+Oui, une interface existe: src/dashboard.py (Streamlit).
+Affiche: plan de salle, KPIs, affluence horaire, alertes metier, detail tables.
+Source donnees: MongoDB ou fallback JSON Gold. Mongo Express: http://localhost:8081 (quand Docker OK).
+Commandes demo locale (mock):
+cd D:\Bureau\PFA_S9\smart_resto_360
+pip install streamlit plotly pandas
+python -m scripts.make_mock_data
+python -m src.spark_medallion --engine pandas
+streamlit run src/dashboard.py
+6. Ou on est dans l'architecture
+RTSP/CCTV/Video Code OK - run reel a faire
+v
+YOLO11n v2 + ByteTrack YOLO livre (test mAP50 0.872) - tracking code OK
+v
+JSONL Bronze / contrat OK - valide par tests
+v
+Kafka Producer/Consumer Code OK - E2E reel bloque par Docker WSL I/O
+v
+PySpark Medallion B->S->G VALIDE (Spark + pandas + mongomock)
+v
+MongoDB Gold / Alertes / ML Alertes+ML valides; Mongo E2E a refaire
+v
+Dashboard Streamlit Code pret - demo live a lancer
+Page 2/3 - Preparation soutenance PFA
+Smart Resto 360 V2 - Fiche revision finale
+Malak AZALIM & Mouad RAJI
+7. Points restants (clair et concret)- Reparer Docker Desktop WSL, puis valider E2E reel: producer -> Kafka -> consumer -> Spark -> MongoDB.- Executer inference_rtsp.py sur vraie source RTSP/webcam/video (validation terrain).- Calibrer le ML sur vrai historique (pas seulement mock synthetique).- Lancer demo live dashboard + Mongo Express.- Sem.8: rapport PFA, slides, soutenance (inclure metriques test YOLO et demo pipeline).
+8. Tableau d'avancement global
+#
+1
+Sem.
+1-2
+Tache V2
+Dataset v2 + contrat 5 classes
+Statut
+Valide
+%
+100
+Preuve / blocage
+config.py, schema.py
+2
+3
+4
+5
+6
+7
+8
+9
+3
+4
+5
+6
+7
+7
+7
+8
+Entrainement YOLO11n v2 + eval
+test
+RTSP + ByteTrack + JSONL +
+logique table
+Livre
+Code+tests logique
+Kafka ingestion continue
+PySpark Medallion + MongoDB
+Alertes metier
+ML predictif
+Dashboard interactif
+Rapport + slides + soutenance
+Code pret
+Valide
+Valide
+Valide sur mock
+Code pret
+Non demarre
+100
+75
+60
+100
+100
+65
+60
+0
+test mAP50 0.872 / mAP50-95 0.534
+run reel manquant
+Docker WSL I/O corrompu
+spark_medallion.py, tests OK
+alerts.py, tests OK
+MAE 0.1086 / R2 0.189
+demo live a lancer
+Avancement global: ~73%   |   Tests pipeline: 10/10 OK   |   YOLO test: mAP50 0.872
+Note: les resultats ML actuels sont sur donnees mock; il faudra recalibrer sur historique reel pour la soutenance
+
+9. AJOUT 14/12/2026 - Test flux video reel dans l'interface (demande de l'encadrant, derniere seance)
+Probleme: aucun MP4 ni URL disponible; l'interface n'affichait que le Gold (mock), aucune video.
+Realise:
+- scripts/make_test_video.py: fabrique une vraie video MP4 (data/test_restaurant.mp4) depuis les
+  images reelles dataset_v2/test contenant des clients annotes (30 images x 5 frames @5fps = 30 s).
+- src/inference_rtsp.py refactorise: process_source() reutilisable (fichier/URL http/RTSP/webcam),
+  boites de detection dessinees (label + confiance + track_id ByteTrack) + polygones de tables,
+  stats de performance (fps inference, ms/frame, detections par classe).
+- src/dashboard.py: nouvel ecran "Test flux video reel" dans la barre laterale:
+  source dataset generee / upload MP4 / URL http-RTSP / webcam, seuils demo ou reels,
+  affichage frame par frame annotee, metriques, telechargement video annotee + events.jsonl.
+Validation reelle (14/12, CPU, modele ../last.pt = YOLO11n v2 5 classes):
+- Video dataset: 150 frames lues, 30 analysees, ~5 fps inference (~200 ms/frame CPU).
+- Detections: client=119, serveur=2, table_occupee=1 -> 240 events Bronze (data/events.jsonl).
+- Medallion pandas sur ces events reels: Gold genere (3 tables occupees detectees) -> plan de salle.
+- Tests unitaires: 10/10 OK apres refactorisation. Dashboard demarre (health 200).
+Demo prof (1 commande): streamlit run src/dashboard.py -> ecran "Test flux video reel"
+  -> source "Video de demonstration (dataset)" (deja generee) -> Lancer l'analyse video.
+Reste a faire (optionnel, valeur ajoutee soutenance):
+- Filmer une vraie video de restaurant (telephone, vue plongeante) et l'importer via l'ecran.
+- Tester une vraie URL RTSP de camera IP si disponible.
+- Docker WSL/Kafka E2E toujours bloque (inchange, non bloquant pour la demo video).
+
+10. AJOUT 14/12/2026 - URLs reelles testees pour l'ecran "Test flux video reel"
+Testees le 14/12/2026 via OpenCV + inference reelle (mode Demo, unite: Frames max conseille):
+- PRINCIPALE (restaurant reel): Machine Shed restaurant, Iowa (Wikimedia Commons, webm 30fps, 1414 frames)
+  https://upload.wikimedia.org/wikipedia/commons/c/cc/Machine_Shed_restaurant_in_Iowa_%282016258767487164416%29.webm
+  Resultat test: 8 frames analysees -> serveur=11 detections. Lent (~317 ms/frame + reseau).
+- SECOURS (restaurant reel): Princess Seafood Restaurant, avril 2024 (Wikimedia Commons, webm 25fps, 412 frames)
+  https://upload.wikimedia.org/wikipedia/commons/a/a2/Princess_Seafood_Restaurant_-_April_2024_-_Sarah_Stierch_02.webm
+  Resultat test: s'ouvre dans le pipeline, 0 detection sur les 8 premieres frames (plan probablement sans personne proche).
+- GENERIQUE (verifie OpenCV, aucun lien restaurant): https://download.samplelib.com/mp4/sample-15s.mp4
+  Resultat test: s'ouvre (1080p, 464 frames), 0 detection (scene nature) - sert uniquement a prouver le streaming URL.
+Recherche de videos similaires (voir message du 14/12): Wikimedia Commons "filetype:video restaurant",
+Pexels/Pixabay Videos (telecharger mp4 puis importer), YouTube "restaurant cctv" via yt-dlp en local.
+Rappel: une URL de page YouTube ne se lit pas directement dans OpenCV; il faut le fichier mp4 (telecharge)
+ou une URL directe de fichier video (.mp4/.webm) comme ci-dessus.
+
+11. AJOUT 15/12/2026 - Correction logique video/graphiques (retour utilisateur)
+Defaut corrige #1 (source video):
+- L'URL Machine Shed (video telephone portrait, pan) ne correspond pas a une camera CCTV fixe.
+  URLs CCTV/restaurant REELLEMENT testees avec le modele le 15/12 (6 frames analysees chacune):
+  * Camera CCTV fixe (magasin, personnes en mouvement): HD CCTV retail store (Wikimedia Commons)
+    https://upload.wikimedia.org/wikipedia/commons/7/77/HD_CCTV_Camera_video_3MP_4MP_iProx_CCTV_HDCCTVCameras.net_retail_store.webm
+    -> client=19 detections. Prouve la logique camera fixe + tracking, mais pas les tables de restaurant.
+  * Restaurant reel (personnel): Machine Shed Iowa (URL section 10) -> serveur=11 detections.
+  * Clients assis aux tables: video dataset_v2 generee (30 images reelles) -> client=119 detections.
+  Conclusion honnete: aucune URL publique gratuite testee ne montre a la fois CCTV fixe + clients assis
+  + serveurs dans un restaurant calme. Meilleure preuve complete = filmer une vraie salle avec un
+  telephone fixe en vue plongeante (30-60 s) puis importer le MP4 dans l'interface.
+Defaut corrige #2 (graphiques vs duree video):
+- Avant: graphiques par HEURES (Gold mock) affiches a cote d'une video de ~40 s = incoherent.
+- Maintenant: apres un test video, l'interface passe en MODE SESSION VIDEO: Table Status et Alertes
+  viennent des events de la session; WAIT TIMES = tables occupees par seconde reelle de la video;
+  ACTIVITY = detections par classe + temps d'occupation par table en secondes. KPIs: duree video,
+  pic, detections clients. Bouton "Revenir aux donnees Gold" pour quitter ce mode.
+  Sans session video, les blocs 3/4 affichent la journee Gold historique, etiquetee comme telle.
+- Validation: helpers _video_tables_df/_video_timeline testes; AppTest mode Gold ET mode session: 0 exception.
+
+12. AJOUT 15/12/2026 - Diagnostic video CCTV utilisateur + calibration tables (cause racine)
+Video testee: vraie CCTV plongeante 848x480, 59 s (6th_Floor_Hall_Cam_02), clients attables + staff au bar.
+- Le modele detecte bien les clients (predict: jusqu'a 0.73; run complet: client=105 sur 60 frames).
+- CAUSE RACINE du "rien detecte": les polygones par defaut (grille 8 tables theorique) ne recouvraient
+  AUCUNE vraie table de cette camera -> 0 personne attribuee, tout "table_vide" (1184 events ignores).
+- Correction: profils de tables calibres par camera dans config.py (TABLES_PROFILES):
+  grid8 (historique) et cctv_resto (7 tables reelles de cette CCTV, elargies aux chaises);
+  attribution ameliorée (centre sinon recouvrement boite/polygone >= 15%); selecteur dans l'interface.
+- Resultat apres correction (meme video, conf 0.35, mode demo): 110 events table_occupee,
+  29 table_a_debarrasser; tables 1/2/4 occupees. Avant correction: 0 occupee.
+- Limite restante: staff du bar peu detecte comme 'serveur' (zones sombres) -> clients OK, service faible.
+- Video precedente (gros plan cafe portrait): cliente assise non detectee meme a 0.05 (hors domaine
+  entrainement vues larges) - ne pas utiliser pour la demo; refilmer en vue large ou fine-tuner si impose.
+- Preuves generees: data/cctv_annotee.mp4 + data/cctv_events.jsonl. Tests: 10/10 OK, AppTest 0 exception.
+
+13. AJOUT 15/12/2026 - Liaison interface <-> detection pendant l'analyse (retour utilisateur)
+Constat: le modele detecte bien sur la video CCTV (client=105, frame annotee verifiee visuellement:
+boites client #id conf, polygones T1 occupee / T4 a_debarrasser), MAIS l'utilisateur ne voyait aucune
+detection pendant le traitement dans l'interface. Causes corrigees dans dashboard.py:
+- Le cadre camera affichait la video dataset (st.video) quelle que soit la source choisie -> confusion.
+  Maintenant: video dataset affichee seulement si source "demonstration" (cle widget vt_source_kind),
+  sinon placeholder "SOURCE PRETE - clique sur Lancer".
+- Aucun retour pendant l'analyse synchrone -> ajout barre de progression + compteur par frame
+  ("Frame X/59 - N detection(s)") mis a jour a chaque frame analysee (_estimate_analyzed pour le total).
+- Rappel usage: apres modification du code, recharger la page (F5 / nouvel onglet) pour une nouvelle
+  session Streamlit avec le code corrige; les anciens onglets gardent l'ancien comportement.
+Validation: AppTest mode source importee = 0 exception, placeholder correct; estimate=59 frames @1fps.
+
+14. AJOUT 15/12/2026 - "0 detection dans l'interface" sur la CCTV: seuil de confiance bloque
+Diagnostic prouve: la frame annotee produite par l'interface (data/test_annotee.mp4, run 01:06,
+60 frames, profil cctv_resto confirme par 420 events = 60x7 tables) ne contient AUCUNE boite,
+alors que la meme seconde en CLI donne "client #12 0.74". Balayage seuils sur la meme video:
+conf 0.35 -> client=22 (20 frames), 0.60 -> client=12, 0.75 -> 0, 0.90 -> 0.
+Cause: curseur de confiance reste a >=0.75 dans la session navigateur de l'utilisateur
+(Streamlit persiste les valeurs des widgets par session, meme apres redemarrage du serveur).
+Correction dashboard.py:
+- Bouton "Reglages recommandes pour cette CCTV (confiance 0.25)" qui force vt_conf/vt_sample/
+  vt_profile/vt_mode via session_state (cles designees sur les widgets) + rerun.
+- Defaut du curseur passe a 0.25; ligne "Parametres actuels" affichee en permanence.
+- Avertissement explicite si un run produit 0 detection (explique le seuil et le remede).
+Validation AppTest: session simulee a vt_conf=0.9 -> clic preset -> slider=0.25, 0 exception.
+Tests: 10/10 OK. Rappel: fermer/rouvrir l'onglet pour repartir sur une session neuve.

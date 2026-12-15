@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-15",
+  "sources_reelles": {
+    "cctv_resto": "D:\\Bureau\\PFA_S9\\smart_resto_360\\data\\cctv_events.jsonl",
+    "machineshed": "D:\\Bureau\\PFA_S9\\smart_resto_360\\data\\url_machineshed_events.jsonl",
+    "gros_plan_cafe": "D:\\Bureau\\PFA_S9\\smart_resto_360\\data\\upload_events.jsonl"
+  },
+  "n_echantillons": 565,
+  "prevalence_occupee": 0.1381,
+  "validation": "holdout temporel par session (train debut video -> test fin) + GroupKFold (session,table[x5])",
+  "holdout_temporel_global": {
+    "accuracy": 0.9245,
+    "f1": 0.8,
+    "baseline_persistance": 0.9057
+  },
+  "holdout_temporel_cctv": {
+    "accuracy": 0.8992,
+    "f1": 0.8,
+    "baseline_persistance": 0.8739
+  },
+  "groupkfold_session_table": {
+    "accuracy": 0.8796,
+    "f1": 0.4848,
+    "baseline_persistance": 0.9434
+  },
+  "par_session": {
+    "cctv_resto": 413,
+    "gros_plan_cafe": 96,
+    "machineshed": 56
+  },
+  "cctv_proba_occupation_moyenne": 0.1868,
+  "staffing_suggere_cctv": 1,
+  "limites": [
+    "Volume faible : 3 sessions video courtes (59 s, ~12 s, ~47 s), pas plusieurs jours d'historique.",
+    "Une seule session contient des tables occupees (CCTV) : pas de validation leave-one-session-out possible sur la classe positive.",
+    "L'horodatage des events est l'heure de traitement, pas celle de la video source.",
+    "Le modele mesure la persistance d'occupation par table (nowcasting), pas une prevision J+1.",
+    "Le ML horaire historique (src/ml_predict.py) reste entraine sur Gold mock tant qu'un vrai historique multi-jours n'est pas collecte."
+  ]
+}

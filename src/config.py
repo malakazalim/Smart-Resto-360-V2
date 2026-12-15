@@ -25,6 +25,26 @@ TABLES = {
     8: [(1040, 620), (1260, 620), (1260, 800), (1040, 800)],
 }
 
+# Polygones calibres par camera (coordonnees ref 1920x1080, mises a l'echelle
+# automatiquement sur la resolution reelle de la source par scale_tables).
+# - grid8      : grille generique historique (video dataset)
+# - cctv_resto : tables REELLES de la camera CCTV "6th_Floor_Hall_Cam_02"
+#                (vue plongeante 848x480, polygones elargis aux chaises pour
+#                absorber le centre des boites des clients assis)
+TABLES_PROFILES = {
+    "grid8": TABLES,
+    "cctv_resto": {
+        1: [(340, 405), (623, 405), (623, 619), (340, 619)],    # ronde gauche
+        2: [(657, 585), (974, 585), (974, 866), (657, 866)],    # grande ronde centre
+        3: [(792, 338), (1008, 338), (1008, 495), (792, 495)],  # carree haut centre
+        4: [(1189, 416), (1438, 416), (1438, 608), (1189, 608)],  # ronde droite
+        5: [(713, 934), (1030, 934), (1030, 1080), (713, 1080)],  # bas centre
+        6: [(543, 225), (770, 225), (770, 405), (543, 405)],    # haut gauche (fenetres)
+        7: [(1404, 248), (1630, 248), (1630, 450), (1404, 450)],  # haut droite (pres du bar)
+    },
+}
+DEFAULT_TABLES_PROFILE = "cctv_resto"
+
 CLIENT_CLASSES = {"client", "customer"}
 SERVER_CLASSES = {"serveur", "staff", "waiter"}
 CLASS_ALIASES = {

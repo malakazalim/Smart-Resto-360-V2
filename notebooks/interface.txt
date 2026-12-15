@@ -1,0 +1,38 @@
+Prompt / Spécification UI pour génération Streamlit :
+Réalise une interface de supervision « Restaurant Live Dashboard / Operations Analytics » en mode sombre (dark mode), inspirée d’un écran de contrôle TV/monitoring, structurée en deux grandes zones horizontales :
+Ambiance & Charte graphique :
+• Fond global : gris-bleu très sombre (#0D131A / #101720).
+• Cartes / panneaux : surfaces légèrement plus claires (#16202C / #1A2533) avec bordures subtiles (1px solid #263445) et angles légèrement arrondis (6px–8px).
+• Couleurs sémantiques :
+• Vert (#22C55E / #16A34A) : tables libres (FREE), tendances positives, rotation des tables.
+• Rouge / corail (#EF4444 / #DC2626) : tables occupées (OCCUPIED), alertes haute priorité, temps d’attente élevés.
+• Jaune / ambre (#F59E0B / #EAB308) : tables en attente de débarrassage (AWAITING CLEAR), réservations (RESERVED), pics.
+• Bleu cyan (#38BDF8 / #0EA5E9) : icônes, accents, graphiques secondaires.
+• Typographie : police sans-serif moderne et lisible, chiffres alignés (tabular-nums), titres de blocs en majuscules ou semi-gras avec indicateurs numériques (1, 2, 3, 4).
+Zone Gauche (~45–50 % de la largeur) — Flux Vidéo Caméra :
+• Un grand cadre vidéo principal (RESTAURANT CAM 4: MAIN DINING) affichant la vue salle en direct (ou une image/flux annoté).
+• Bandeau supérieur intégré sur la vidéo (fond sombre semi-transparent) : nom de la caméra à gauche (RESTAURANT CAM 4: MAIN DINING) et horodatage (15:24:36 | 28 Oct 2023) à droite.
+Zone Droite (~50–55 % de la largeur) — Tableau de bord analytique :
+1. Barre d’en-tête supérieure : logo/icône à gauche, titre « OPERATIONS ANALYTICS » à gauche/centre, titre « RESTAURANT LIVE DASHBOARD » à droite.
+2. Mini-barre de navigation verticale à l’extrême gauche de la zone droite : une fine colonne d’icônes (grille/dashboard, horloge/attente, liste/alertes, plan/caméras, statistiques, paramètres en bas, aide/déconnexion tout en bas).
+3. Grille principale à 2 colonnes × 2 lignes (4 blocs numérotés) :
+• Bloc 1 TABLE STATUS (haut gauche) :
+• Légende en haut : 21 FREE (vert), 14 OCCUPIED (rouge), 3 AWAITING CLEAR (jaune).
+• Plan / grille des tables : blocs colorés numérotés (ex. 38, 27, 18, 11, 21, 14, 3, 15, 20, 9) représentant l’état de chaque table, avec le contour de la salle à droite.
+• Barre de totaux en bas du bloc : Total Tables: 38, Occupied: 14, Free: 21, Reserved: 3.
+• Bloc 2 REAL-TIME ALERTS (haut droite) :
+• Sous-titre 2 Active.
+• Carte d’alerte rouge (haute priorité) : bordure/fond rouge sombre, icône d’avertissement, texte TABLE 14: Clear Required (8 mins) et sous-texte High Priority.
+• Carte d’alerte neutre/sombre : icône de table/service, texte TABLE 09: Table Set et sous-texte (Now Free).
+• Bloc 3 WAIT TIMES (bas gauche) :
+• Titre AVERAGE WAIT TIME (Last 60 mins), axe Y en minutes (0 à 25+), mention Peak: 26 mins en haut à droite.
+• Courbe linéaire avec dégradé sous la courbe, point/annotation 26 mins sur le pic, et axe X horaire (14:30, 15:30).
+• 3 KPIs alignés en bas : Wait Time: 18 mins, Peak: 26 mins, Wait Time: 23.
+• Bloc 4 ACTIVITY SUMMARY (bas droite) :
+• Graphique en barres Table Turnover (Tables/Hr) (axe Y 0 à 40, axe X 17 à 22) avec barres vertes et jaunes/oranges.
+• Graphique en barres horizontales ou verticales Current Wait: 18 min (axe Y 0 à 20) avec barres cyan et rouge/corail (14m, 56m, 3ce, 18in).
+• 3 KPIs alignés en bas : Avg Dining Time: 54 min, Guest Count: 52, Staff Active: 9.
+3. Conseil pratique pour l’implémentation Streamlit
+Demande à l’IA de :
+1. Structurer l’application avec st.set_page_config(layout="wide") et un fichier .streamlit/config.toml pour le thème sombre.
+2. Utiliser Plotly ou Altair pour les courbes et histogrammes (pour un rendu net sur fond sombre), et un bloc HTML/CSS + SVG ciblé pour la carte des tables et les cartes d’alerte si tu veux te rapprocher au maximum de l’esthétique de l’image.
