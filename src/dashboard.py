@@ -417,7 +417,7 @@ def video_zone():
                  use_container_width=True):
         annotated_path = DATA_DIR / "test_annotee.mp4"
         writer = {"w": None}
-        frame_ph.empty()
+        last_info = {"rgb": None}
         progress = st.progress(0, text="Analyse en cours...")
         total_target = int(max_frames) or _estimate_analyzed(source, sample_fps)
 
@@ -431,12 +431,12 @@ def video_zone():
                 writer["w"].write(frame_bgr)
             rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
             st.session_state["vt_frame"] = rgb
-            frame_ph.image(rgb, channels="RGB", use_container_width=True,
-                           caption=f"Frame {info['frame_id']} - t={info['video_time_s']} s - "
-                                   f"{len(info['detections'])} detections")
-            top = ", ".join(f"{d['name']} #{d['track_id']} ({d['conf']:.2f})"
-                            for d in info["detections"][:6])
-            info_ph.caption(f"Detections: {top or 'aucune'}")
+            last_info["rgb"] = rgb
+            last_info["frame_id"] = info["frame_id"]
+            last_info["video_time_s"] = info["video_time_s"]
+            last_info["n_det"] = len(info["detections"])
+            last_info["top"] = ", ".join(f"{d['name']} #{d['track_id']} ({d['conf']:.2f})"
+                                         for d in info["detections"][:6])
             if total_target:
                 progress.progress(min(info["analyzed"] / total_target, 1.0),
                                   text=f"Frame {info['analyzed']}/{total_target} — "
@@ -475,6 +475,11 @@ def video_zone():
         st.session_state["vt_stats"] = stats
         st.session_state["vt_events"] = events
         progress.progress(1.0, text="Analyse terminee")
+        if last_info["rgb"] is not None:
+            frame_ph.image(last_info["rgb"], channels="RGB", use_container_width=True,
+                           caption=f"Frame {last_info['frame_id']} - t={last_info['video_time_s']} s - "
+                                   f"{last_info['n_det']} detections")
+            info_ph.caption(f"Detections: {last_info['top'] or 'aucune'}")
         st.success(f"Analyse terminee : {label}")
 
         m1, m2, m3, m4 = st.columns(4)
@@ -500,7 +505,7 @@ def video_zone():
         st.caption("Detections par classe : " +
                    (" · ".join(f"{k}={v}" for k, v in stats["detections_by_class"].items()) or "aucune"))
         st.caption("Etats tables produits : " +
-                   (" �� ".join(f"{k}={v}" for k, v in stats["events_by_state"].items()) or "0"))
+                   (" · ".join(f"{k}={v}" for k, v in stats["events_by_state"].items()) or "0"))
         ignored = stats.get("ignored_table_ids") or []
         if ignored:
             st.caption("Zones ignorées (pas de table détectée) : " + ", ".join(f"T{t}" for t in ignored))
