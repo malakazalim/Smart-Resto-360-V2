@@ -1,0 +1,9 @@
+path: D:/Bureau/PFA_S9/smart_resto_360
+train:
+  - D:/Bureau/PFA_S9/smart_resto_360/data/mini_table_dataset/train/images
+  - D:/Bureau/PFA_S9/smart_resto_360/data/webcam24_dataset/train/images
+val:
+  - D:/Bureau/PFA_S9/smart_resto_360/data/mini_table_dataset/valid/images
+  - D:/Bureau/PFA_S9/smart_resto_360/data/webcam24_dataset/valid/images
+nc: 5
+names: ['client', 'serveur', 'table_vide', 'table_occupee', 'table_a_debarrasser']

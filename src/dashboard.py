@@ -55,6 +55,7 @@ from src.config import (
     MONGO_URI,
     SAMPLE_FPS,
     TABLES,
+    available_table_profiles,
 )
 
 # --- Charte (interface.txt) -------------------------------------------------
@@ -222,9 +223,9 @@ def _ensure_dataset_video() -> Path:
 
 def _resolve_video_source(kind: str):
     """Retourne (source_pour_OpenCV, etiquette) selon le choix de l'utilisateur."""
-    if kind == "Fichier MP4 importe":
-        uploaded = st.file_uploader("Chooser une video (mp4, avi, mov, mkv)",
-                                    type=["mp4", "avi", "mov", "mkv"])
+    if kind == "Fichier video/image importe":
+        uploaded = st.file_uploader("Choisir une video ou une image (mp4, avi, mov, mkv, jpg, png)",
+                                    type=["mp4", "avi", "mov", "mkv", "jpg", "jpeg", "png"])
         if uploaded is None:
             return None, None
         suffix = Path(uploaded.name).suffix or ".mp4"
@@ -234,9 +235,15 @@ def _resolve_video_source(kind: str):
         st.caption(f"Fichier recu: {uploaded.name} ({len(dest.read_bytes())/1024:.0f} Ko)")
         return str(dest), uploaded.name
     if kind == "URL ou flux (http / rtsp)":
-        url = st.text_input("URL de la video ou du flux",
-                            placeholder="https://.../video.mp4  ou  rtsp://192.168.x.x:554/stream")
-        return (url or None), (url or None)
+        url = st.text_input(
+            "URL de la video ou du flux",
+            placeholder="webcamera24.com/...  ou  youtube.com/watch?v=...  ou  rtsp://192.168.x.x:554/stream",
+        )
+        url = (url or "").strip() or None
+        if url and ("youtube.com" in url.lower() or "youtu.be" in url.lower()
+                    or "webcamera24.com" in url.lower()):
+            st.caption("YouTube / webcamera24 : flux converti automatiquement via yt-dlp.")
+        return url, url
     if kind == "Webcam":
         cam = st.number_input("Index webcam", min_value=0, max_value=5, value=0, step=1)
         st.caption("Pense a limiter le nombre de frames analysees (flux continu).")
@@ -260,7 +267,7 @@ def _estimate_analyzed(source, sample_fps) -> int:
     try:
         import cv2
 
-        cap = cv2.VideoCapture(int(source) if str(source).isdigit() else str(source))
+        cap = cv2.VideoCapture(parse_source(source))
         if not cap.isOpened():
             return 0
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
@@ -278,7 +285,7 @@ def video_zone():
     """Zone gauche complete. Retourne les stats de la derniere analyse (ou None)."""
     import cv2
 
-    from src.inference_rtsp import process_source
+    from src.inference_rtsp import parse_source, process_source
 
     kind_early = st.session_state.get("vt_source_kind", "Video de demonstration (dataset)")
     with st.container(border=True):
@@ -318,7 +325,7 @@ def video_zone():
     st.markdown('<div class="sec-t">SOURCE DU FLUX</div>', unsafe_allow_html=True)
     kind = st.radio(
         "Source video",
-        ["Video de demonstration (dataset)", "Fichier MP4 importe", "URL ou flux (http / rtsp)", "Webcam"],
+        ["Video de demonstration (dataset)", "Fichier video/image importe", "URL ou flux (http / rtsp)", "Webcam"],
         horizontal=True, label_visibility="collapsed", key="vt_source_kind",
     )
     source, label = _resolve_video_source(kind)
@@ -329,6 +336,17 @@ def video_zone():
         st.session_state["vt_sample"] = 1.0
         st.session_state["vt_profile"] = "cctv_resto"
         st.session_state["vt_mode"] = "Demo courte"
+        st.rerun()
+    if st.button("Reglages SOUTENANCE (modele fine-tune · YOLO direct · confiance 0,15)",
+                 use_container_width=True):
+        finetuned = DATA_DIR / "yolo_tables_finetuned.pt"
+        st.session_state["vt_conf"] = 0.15
+        st.session_state["vt_sample"] = 1.0
+        st.session_state["vt_profile"] = "webcam24" if (DATA_DIR / "zones_webcam24.json").exists() else "auto"
+        st.session_state["vt_mode"] = "Demo courte"
+        st.session_state["vt_state_source"] = "YOLO direct (classes table_*)"
+        if finetuned.exists():
+            st.session_state["vt_model_path"] = str(finetuned)
         st.rerun()
 
     c1, c2 = st.columns(2)
@@ -345,19 +363,55 @@ def video_zone():
         index=0, key="vt_mode", help="Demo : sejour > 10 s, debarrassage 3 s. Reel : 30 min / 20 s.",
     )
     min_dwell, grace = (10, 3) if mode == "Demo courte" else (1800, 20)
+    profile_options = ["auto"] + available_table_profiles()
     tables_profile = st.selectbox(
         "Profil tables (calibration camera)",
-        ["cctv_resto", "grid8"],
+        profile_options,
         index=0, key="vt_profile",
-        help="cctv_resto : tables calibre les sur la video CCTV du projet "
-             "(6th_Floor_Hall). grid8 : grille generique (video dataset).",
+        help="auto : charge zones_<nom_video>.json, sinon cctv_resto. "
+             "Les profils calibr webcam24 apparaissent apres creation du fichier zones.",
+    )
+    validate_zones = st.checkbox(
+        "Valider les zones (ignorer celles sans table detectee)",
+        value=False, key="vt_validate_zones",
+        help="A activer seulement si le profil tables correspond a cette video. "
+             "Desactive par defaut: sinon des vraies tables peuvent etre ignorees."
+    )
+    state_source = st.radio(
+        "Source des etats tables",
+        ["Logique (clients + zones)", "YOLO direct (classes table_*)"],
+        index=0, key="vt_state_source",
+        help="YOLO direct utilise les detections table_vide / table_occupee / "
+             "table_a_debarrasser. Revient a la logique si aucune table n'est detectee.",
     )
     st.caption(f"Parametres actuels — confiance : **{conf}** · profil tables : **{tables_profile}** · "
-               f"mode : **{mode}** · frames/s analysees : **{sample_fps}**")
+               f"mode : **{mode}** · etats : **{state_source}** · frames/s analysees : **{sample_fps}**")
     st.caption("Modele YOLO11n v2 (test officiel) : **Precision 84,5 % · Rappel 82,8 % · mAP50 87,2 %** — "
                "seuil optimal mesure (balayage F1) : **0,30** ; camera CCTV lointaine : **0,25** (bouton ci-dessus).")
     with st.expander("Modele YOLO"):
-        model_path = st.text_input("Chemin du modele", value=str(MODEL_PATH))
+        default_model = DATA_DIR / "yolo_tables_finetuned.pt"
+        if not default_model.exists():
+            default_model = Path(MODEL_PATH)
+        model_path = st.text_input("Chemin du modele", value=str(default_model), key="vt_model_path")
+        st.caption("Fine-tuner = re-entrainer le modele sur des images de cette camera "
+                   "avec les 5 classes, pour qu'il detecte enfin les tables et leurs etats.")
+        st.code(
+            "python -m scripts.finetune_yolo_tables "
+            f'--model "{model_path}" '
+            "--extra-images data/webcam24_images "
+            "--extra-labels data/webcam24_labels "
+            "--repeat 5 "
+            "--out data/yolo_tables_finetuned.pt",
+            language="powershell",
+        )
+        st.caption("Images + labels .txt attendus dans data/webcam24_images et data/webcam24_labels "
+                   "(classes : 0 client, 1 serveur, 2 table_vide, 3 table_occupee, 4 table_a_debarrasser). "
+                   "--repeat 5 duplique tes 5 images dans le train ; avec 30 a 50 images uniques, "
+                   "laisse --repeat 1.")
+        finetuned_path = DATA_DIR / "yolo_tables_finetuned.pt"
+        if finetuned_path.exists() and st.button("Utiliser le modele fine-tune", key="vt_use_finetuned"):
+            st.session_state["vt_model_path"] = str(finetuned_path)
+            st.rerun()
 
     if st.button("Lancer l'analyse video", type="primary", disabled=source is None,
                  use_container_width=True):
@@ -399,6 +453,8 @@ def video_zone():
                     source, model_path=model_path, conf=conf, sample_fps=sample_fps,
                     min_dwell=min_dwell, grace=grace, max_frames=int(max_frames),
                     on_frame=on_frame, tables_profile=tables_profile,
+                    validate_zones=validate_zones,
+                    state_source="yolo" if state_source.startswith("YOLO") else "logic",
                 )
         except SystemExit as exc:
             progress.empty()
@@ -426,6 +482,14 @@ def video_zone():
         m2.metric("Inference", f"{stats['inference_fps']} fps")
         m3.metric("Temps/frame", f"{stats['mean_ms_per_frame']} ms")
         m4.metric("Detections", sum(stats["detections_by_class"].values()))
+        if stats.get("state_source") == "yolo" and not any(
+            k in {"table_vide", "table_occupee", "table_a_debarrasser"}
+            for k in stats["detections_by_class"]
+        ):
+            st.warning(
+                "Mode YOLO direct actif mais aucune classe table_* détectée : l'app utilise la logique "
+                "clients/zones. Entraîne/fine-tune le modèle sur cette caméra pour que YOLO voie les tables."
+            )
         if sum(stats["detections_by_class"].values()) == 0:
             st.warning(
                 f"0 detection avec un seuil de confiance de {conf} : sur cette CCTV, les clients "
@@ -436,7 +500,10 @@ def video_zone():
         st.caption("Detections par classe : " +
                    (" · ".join(f"{k}={v}" for k, v in stats["detections_by_class"].items()) or "aucune"))
         st.caption("Etats tables produits : " +
-                   (" · ".join(f"{k}={v}" for k, v in stats["events_by_state"].items()) or "0"))
+                   (" �� ".join(f"{k}={v}" for k, v in stats["events_by_state"].items()) or "0"))
+        ignored = stats.get("ignored_table_ids") or []
+        if ignored:
+            st.caption("Zones ignorées (pas de table détectée) : " + ", ".join(f"T{t}" for t in ignored))
         d1, d2 = st.columns(2)
         d1.download_button("Video annotee", data=annotated_path.read_bytes() if annotated_path.exists() else b"",
                            file_name="test_annotee.mp4", mime="video/mp4",
@@ -461,13 +528,14 @@ def video_zone():
 # ---------------------------------------------------------------------------
 
 def _table_grid(tables_r: pd.DataFrame) -> dict:
-    """Etat par table sur la grille 1..N (8 tables du plan, + toutes celles du Gold)."""
+    """Etat par table sur la grille des tables reellement detectees/actives."""
     states = {}
     if tables_r is not None and len(tables_r):
         for _, row in tables_r.iterrows():
             states[int(row["table_id"])] = row.get("last_state", "table_vide")
-    max_id = max([*TABLES.keys(), *states.keys()])
-    return {tid: states.get(tid, "table_vide") for tid in range(1, max_id + 1)}
+        return {tid: states[tid] for tid in sorted(states)}
+    max_id = max(TABLES.keys()) if TABLES else 0
+    return {tid: "table_vide" for tid in range(1, max_id + 1)}
 
 
 def block_table_status(tables_r):
@@ -525,7 +593,7 @@ def block_alerts(tables_r):
             st.caption(f"+ {len(alerts) - 4} autre(s) alerte(s)")
 
 
-def _video_tables_df(events) -> pd.DataFrame:
+def _video_tables_df(events, table_ids=None) -> pd.DataFrame:
     """Resume les events d'UNE session video en equivalent Gold (par table).
 
     La duree d'occupation d'une table = dernier passage occupe - premier
@@ -533,8 +601,11 @@ def _video_tables_df(events) -> pd.DataFrame:
     """
     cols = ["restaurant_id", "table_id", "last_state", "occupied_seconds",
             "peak_person_count", "last_seen_ts", "last_server_ts"]
+    base_ids = list(table_ids) if table_ids else []
     if not events:
-        return pd.DataFrame(columns=cols)
+        return pd.DataFrame([{"restaurant_id": "resto_01", "table_id": int(t), "last_state": "table_vide",
+                              "occupied_seconds": 0.0, "peak_person_count": 0, "last_seen_ts": None,
+                              "last_server_ts": None} for t in base_ids], columns=cols)
     df = pd.DataFrame(events)
     rows = []
     for tid, g in df.groupby("table_id"):
@@ -550,7 +621,15 @@ def _video_tables_df(events) -> pd.DataFrame:
             "last_seen_ts": g.iloc[-1].get("timestamp_event"),
             "last_server_ts": srv.iloc[-1]["timestamp_event"] if len(srv) else None,
         })
-    return pd.DataFrame(rows, columns=cols)
+    out = pd.DataFrame(rows, columns=cols)
+    if base_ids:
+        known = set(out["table_id"].astype(int)) if len(out) else set()
+        for tid in base_ids:
+            if int(tid) not in known:
+                out = pd.concat([out, pd.DataFrame([{"restaurant_id": "resto_01", "table_id": int(tid),
+                    "last_state": "table_vide", "occupied_seconds": 0.0, "peak_person_count": 0,
+                    "last_seen_ts": None, "last_server_ts": None}])], ignore_index=True)
+    return out.sort_values("table_id").reset_index(drop=True) if len(out) else out
 
 
 def _video_timeline(events) -> pd.DataFrame:
@@ -713,7 +792,7 @@ def analytics_zone(day, tables_r, vt_stats, has_gold: bool, vt_events=None):
     if video_mode:
         # Les blocs refletent la session video testee (duree reelle en secondes),
         # pas la journee Gold par heures : coherence temporelle garantie.
-        tables_r = _video_tables_df(vt_events)
+        tables_r = _video_tables_df(vt_events, table_ids=(vt_stats or {}).get("active_table_ids"))
         day = pd.DataFrame()
     nav_col, main_col = st.columns([0.055, 0.945], gap="small")
     with nav_col:

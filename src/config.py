@@ -1,5 +1,6 @@
 """Smart Resto 360 - configuration centrale (V2)."""
 
+import json
 import os
 from pathlib import Path
 
@@ -44,6 +45,46 @@ TABLES_PROFILES = {
     },
 }
 DEFAULT_TABLES_PROFILE = "cctv_resto"
+
+
+def load_saved_zones(name):
+    path = DATA_DIR / f"zones_{name}.json"
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    tables = data.get("tables", data)
+    ref = data.get("reference_size", TABLE_REF_SIZE)
+    try:
+        sx = TABLE_REF_SIZE[0] / float(ref[0])
+        sy = TABLE_REF_SIZE[1] / float(ref[1])
+        out = {}
+        for key, poly in tables.items():
+            tid = int(str(key).lstrip("Tt"))
+            out[tid] = [(int(round(float(x) * sx)), int(round(float(y) * sy))) for x, y in poly]
+        return out or None
+    except Exception:
+        return None
+
+
+def available_table_profiles():
+    names = set(TABLES_PROFILES)
+    for path in DATA_DIR.glob("zones_*.json"):
+        names.add(path.stem[len("zones_"):])
+    return sorted(names)
+
+
+def zone_name_for_source(source):
+    s = str(source).lower()
+    if "webcamera24" in s or "webcam24" in s or "xd5ssxy_bva" in s:
+        return "webcam24"
+    name = Path(s).stem
+    for suffix in ("_test", "_annotated", "_upload", "_video"):
+        name = name.replace(suffix, "")
+    return name
+
 
 CLIENT_CLASSES = {"client", "customer"}
 SERVER_CLASSES = {"serveur", "staff", "waiter"}

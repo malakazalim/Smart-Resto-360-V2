@@ -15,8 +15,12 @@ directement ingestible par Kafka puis PySpark (Medallion).
 
 import argparse
 import json
+import re
+import subprocess
+import tempfile
 import time
-from collections import Counter
+import urllib.request
+from collections import Counter, deque
 from pathlib import Path
 
 import numpy as np
@@ -37,8 +41,17 @@ from src.config import (
     TABLES_PROFILES,
     MIN_DWELL_S,
     DEBARRASSE_GRACE_S,
+    available_table_profiles,
+    load_saved_zones,
+    zone_name_for_source,
 )
 from src.schema import build_event, now_iso
+
+# Ultralytics cree par defaut son dossier de suivi dans "runs/detect/track"
+# (relatif au dossier courant) : si ce dossier est sur un lecteur qui
+# decroche, on obtient [WinError 433] "Un peripherique qui n'existe pas...".
+# On force donc un dossier de runs absolu dans le temp local (C:), stable.
+_TRACK_RUNS_DIR = Path(tempfile.gettempdir()) / "smart_resto360_runs"
 
 
 def norm_name(name: str) -> str:
@@ -76,32 +89,58 @@ class TableStateMachine:
         self.state = {tid: "table_vide" for tid in tables}
         self.occupied_since = {tid: None for tid in tables}
         self.empty_since = {tid: None for tid in tables}
+        self.last_client_t = {tid: None for tid in tables}
+        self.had_client = {tid: False for tid in tables}
         self.min_dwell_s = min_dwell_s
         self.grace_s = grace_s
+        self.hold_s = max(grace_s, 10.0)
 
-    def update(self, tid, client_count, server_count, t):
+    def update(self, tid, client_count, server_count, t, table_evidence=True):
         prev = self.state[tid]
 
         if server_count > 0 and prev == "table_a_debarrasser":
             self.state[tid] = "table_vide"
             self.occupied_since[tid] = None
             self.empty_since[tid] = None
+            self.last_client_t[tid] = None
+            self.had_client[tid] = False
             return self.state[tid]
 
         if client_count > 0:
             if self.occupied_since[tid] is None:
                 self.occupied_since[tid] = t
             self.empty_since[tid] = None
+            self.last_client_t[tid] = t
+            self.had_client[tid] = True
             self.state[tid] = "table_occupee"
             return self.state[tid]
 
         if prev == "table_occupee":
+            last_seen = self.last_client_t[tid]
+            if last_seen is not None and (t - last_seen) < self.hold_s:
+                self.empty_since[tid] = None
+                self.state[tid] = "table_occupee"
+                return self.state[tid]
             if self.empty_since[tid] is None:
                 self.empty_since[tid] = t
             dwell = t - (self.occupied_since[tid] if self.occupied_since[tid] is not None else t)
             empty_for = t - self.empty_since[tid]
             if dwell >= self.min_dwell_s and empty_for >= self.grace_s:
-                self.state[tid] = "table_a_debarrasser"
+                if self.had_client[tid] and table_evidence:
+                    self.state[tid] = "table_a_debarrasser"
+                else:
+                    self.state[tid] = "table_vide"
+                    self.occupied_since[tid] = None
+                    self.empty_since[tid] = None
+                    self.last_client_t[tid] = None
+                    self.had_client[tid] = False
+        elif prev == "table_a_debarrasser":
+            if not table_evidence:
+                self.state[tid] = "table_vide"
+                self.occupied_since[tid] = None
+                self.empty_since[tid] = None
+                self.last_client_t[tid] = None
+                self.had_client[tid] = False
         elif prev == "table_vide":
             self.state[tid] = "table_vide"
             self.occupied_since[tid] = None
@@ -126,6 +165,8 @@ def detections(result, conf_min):
             {
                 "cx": float((x1 + x2) / 2.0),
                 "cy": float((y1 + y2) / 2.0),
+                "fx": float((x1 + x2) / 2.0),
+                "fy": float(y2),
                 "x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2),
                 "conf": float(c),
                 "name": norm_name(names[k]),
@@ -135,10 +176,56 @@ def detections(result, conf_min):
     return out
 
 
+_YT_ID_RE = re.compile(r"(?:v=|youtu\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})")
+
+
+def _find_youtube_id(text):
+    match = _YT_ID_RE.search(str(text))
+    return match.group(1) if match else None
+
+
+def _page_youtube_id(url):
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=8) as response:
+            html = response.read(800000).decode("utf-8", "ignore")
+        return _find_youtube_id(html)
+    except Exception:
+        return None
+
+
+def _resolve_youtube_url(url):
+    video_id = _find_youtube_id(url) or _page_youtube_id(url)
+    if not video_id:
+        return url
+    watch = f"https://www.youtube.com/watch?v={video_id}"
+    try:
+        result = subprocess.run(
+            ["yt-dlp", "-g", "--no-playlist", "-f", "93", watch],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise SystemExit("yt-dlp manquant. Installe: pip install yt-dlp") from exc
+    except Exception:
+        return url
+    for line in result.stdout.splitlines():
+        line = line.strip()
+        if line.startswith(("http://", "https://")):
+            return line
+    return url
+
+
 def parse_source(src: str):
-    if str(src).isdigit():
-        return int(src)
-    return src
+    s = str(src).strip()
+    if s.isdigit():
+        return int(s)
+    low = s.lower()
+    if "youtube.com" in low or "youtu.be" in low or "webcamera24.com" in low:
+        return _resolve_youtube_url(s)
+    return s
 
 
 # Couleurs BGR par classe detectee
@@ -156,21 +243,28 @@ STATE_COLORS = {
 }
 
 
-def draw_annotations(frame, tables, states, dets):
+def draw_annotations(frame, tables, states, dets, ignored_tables=None):
     """Dessine boites de detection (label + conf + track_id) et polygones de tables."""
     import cv2
 
+    ignored_tables = ignored_tables or {}
     drawn = frame.copy()
     for d in dets:
         color = BOX_COLORS.get(d["name"], (255, 255, 255))
-        cv2.rectangle(drawn, (d["x1"], d["y1"]), (d["x2"], d["y2"]), color, 2)
+        thickness = 1 if d.get("sticky") else 2
+        cv2.rectangle(drawn, (d["x1"], d["y1"]), (d["x2"], d["y2"]), color, thickness)
         track = f" #{d['track_id']}" if d.get("track_id") is not None else ""
-        label = f"{d['name']}{track} {d['conf']:.2f}"
+        suffix = " suivi" if d.get("sticky") else ""
+        label = f"{d['name']}{track} {d['conf']:.2f}{suffix}"
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
         y1 = max(0, d["y1"] - th - 6)
         cv2.rectangle(drawn, (d["x1"], y1), (d["x1"] + tw + 4, y1 + th + 6), color, -1)
         cv2.putText(drawn, label, (d["x1"] + 2, y1 + th + 2),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+    for tid, poly in ignored_tables.items():
+        cv2.polylines(drawn, [np.array(poly, np.int32)], True, (120, 120, 120), 1)
+        cv2.putText(drawn, f"T{tid}:hors zone", (poly[0][0], max(14, poly[0][1] - 6)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (160, 160, 160), 1)
     for tid, poly in tables.items():
         state = states.get(tid, "table_vide")
         color = STATE_COLORS.get(state, (255, 255, 255))
@@ -194,26 +288,66 @@ def _bbox_overlap_area(det, poly) -> float:
 
 
 def assign_table(det, tables):
-    """Table d'une detection : centre dans le polygone en priorite, sinon meilleur
-    recouvrement boite/polygone (>= 15 % de la boite). Indispensable en CCTV reelle :
-    le centre d'un client assis est decale par rapport au centre de sa table."""
+    """Table d'une detection : point bas-centre (pieds/chaise) prioritaire, puis centre.
+    Pas de fallback par recouvrement bbox (source de faux positifs hors table)."""
+    fx, fy = det.get("fx", det["cx"]), det.get("fy", det["cy"])
+    for tid, poly in tables.items():
+        if point_in_polygon(fx, fy, poly):
+            return tid
     for tid, poly in tables.items():
         if point_in_polygon(det["cx"], det["cy"], poly):
             return tid
-    det_area = max(1.0, float((det["x2"] - det["x1"]) * (det["y2"] - det["y1"])))
+    return None
+
+
+TABLE_STATE_CLASSES = {"table_vide", "table_occupee", "table_a_debarrasser"}
+
+
+def _table_zone_evidence(dets, tables):
+    evidence = {tid: False for tid in tables}
+    for d in dets:
+        if d["name"] not in TABLE_STATE_CLASSES:
+            continue
+        xs = [d["x1"], d["x2"], d["cx"]]
+        ys = [d["y1"], d["y2"], d["cy"]]
+        for tid, poly in tables.items():
+            if evidence[tid]:
+                continue
+            if any(point_in_polygon(x, y, poly) for x, y in zip(xs, ys)) or _bbox_overlap_area(d, poly) > 0:
+                evidence[tid] = True
+    return evidence
+
+
+def _validate_zones(votes, analyzed, min_ratio=0.15, min_hits=2):
+    if analyzed <= 0:
+        return set(votes.keys())
+    valid = set()
+    for tid, hits in votes.items():
+        if hits >= min_hits and (hits / analyzed) >= min_ratio:
+            valid.add(tid)
+    return valid
+
+
+def _zone_for_table_detection(det, tables):
+    tid = assign_table(det, tables)
+    if tid is not None:
+        return tid
     best_tid, best_ov = None, 0.0
     for tid, poly in tables.items():
         ov = _bbox_overlap_area(det, poly)
         if ov > best_ov:
             best_tid, best_ov = tid, ov
-    if best_tid is not None and best_ov >= 0.15 * det_area:
-        return best_tid
-    return None
+    return best_tid if best_ov > 0 else None
+
+
+def _majority_state(history):
+    return Counter(history).most_common(1)[0][0] if history else None
 
 
 def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMPLE_FPS,
                    min_dwell=MIN_DWELL_S, grace=DEBARRASSE_GRACE_S, max_frames=0,
-                   on_frame=None, tables_profile=DEFAULT_TABLES_PROFILE):
+                   on_frame=None, tables_profile=DEFAULT_TABLES_PROFILE, validate_zones=False,
+                   state_source="logic"):
     """Traite une source video (fichier, URL http/rtsp, webcam) de bout en bout.
 
     Args:
@@ -247,7 +381,15 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
     step = max(1, int(round(fps / sample_fps)))
     fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or TABLE_REF_SIZE[0]
     fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or TABLE_REF_SIZE[1]
-    profile_tables = TABLES_PROFILES.get(tables_profile, TABLES)
+    if tables_profile == "auto":
+        zone_name = zone_name_for_source(source)
+        saved = load_saved_zones(zone_name)
+        profile_tables = saved or TABLES_PROFILES.get(DEFAULT_TABLES_PROFILE, TABLES)
+        tables_profile = zone_name if saved else DEFAULT_TABLES_PROFILE
+    elif tables_profile in TABLES_PROFILES:
+        profile_tables = TABLES_PROFILES[tables_profile]
+    else:
+        profile_tables = load_saved_zones(tables_profile) or TABLES_PROFILES.get(DEFAULT_TABLES_PROFILE, TABLES)
     tables = scale_tables(profile_tables, TABLE_REF_SIZE, (fw, fh))
     sm = TableStateMachine(tables, min_dwell_s=min_dwell, grace_s=grace)
 
@@ -259,6 +401,13 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
     infer_s = 0.0
     t0 = time.time()
     source_label = source if not str(source).isdigit() else "webcam"
+    zone_votes = {tid: 0 for tid in tables}
+    warmup_frames = 12
+    track_mem = {}
+    track_table = {}
+    track_hold_s = max(float(grace), 15.0)
+    yolo_history = {tid: deque(maxlen=5) for tid in tables}
+    yolo_last_det = {}
 
     while True:
         ok, frame = cap.read()
@@ -274,6 +423,10 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
                 conf=conf,
                 tracker="bytetrack.yaml",
                 verbose=False,
+                save=False,
+                project=str(_TRACK_RUNS_DIR),
+                name="track",
+                exist_ok=True,
             )[0]
             infer_s += time.time() - ti
             dets = detections(result, conf)
@@ -281,21 +434,89 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
                 det_counter[d["name"]] += 1
 
             per_table = {tid: {"clients": [], "servers": []} for tid in tables}
+            table_evidence = _table_zone_evidence(dets, tables)
+            if state_source == "yolo":
+                for d in dets:
+                    if d["name"] not in TABLE_STATE_CLASSES:
+                        continue
+                    tid = _zone_for_table_detection(d, tables)
+                    if tid is None:
+                        continue
+                    yolo_history[tid].append(d["name"])
+                    yolo_last_det[tid] = d
+                    table_evidence[tid] = True
+            active_track_ids = set()
             for d in dets:
                 if d["name"] not in CLIENT_CLASSES and d["name"] not in SERVER_CLASSES:
                     continue
                 tid = assign_table(d, tables)
-                if tid is not None:
+                trk = d.get("track_id")
+                if tid is not None and trk is not None:
+                    track_table[(d["name"], int(trk))] = tid
+                if tid is None and trk is not None:
+                    tid = track_table.get((d["name"], int(trk)))
+                if tid is not None and tid in tables:
                     key = "clients" if d["name"] in CLIENT_CLASSES else "servers"
+                    d = dict(d)
+                    d["table_id"] = tid
+                    d["sticky"] = False
                     per_table[tid][key].append(d)
+                    table_evidence[tid] = True
+                    if trk is not None:
+                        active_track_ids.add((d["name"], int(trk)))
+                        track_mem[(d["name"], int(trk))] = {"det": d, "table_id": tid, "last_t": t}
+
+            for key, mem in list(track_mem.items()):
+                if key in active_track_ids:
+                    continue
+                if (t - float(mem["last_t"])) > track_hold_s:
+                    continue
+                tid = mem.get("table_id")
+                if tid not in tables:
+                    continue
+                d = dict(mem["det"])
+                d["sticky"] = True
+                d["conf"] = float(d.get("conf", 0.0))
+                name = d.get("name")
+                if name in CLIENT_CLASSES:
+                    per_table[tid]["clients"].append(d)
+                    table_evidence[tid] = True
+                elif name in SERVER_CLASSES:
+                    per_table[tid]["servers"].append(d)
+                    table_evidence[tid] = True
+
+            for tid in tables:
+                if table_evidence[tid] or per_table[tid]["clients"] or per_table[tid]["servers"]:
+                    zone_votes[tid] += 1
+
+            analyzed += 1
+            active_tables = tables
+            if validate_zones and analyzed >= warmup_frames:
+                valid_ids = _validate_zones(zone_votes, analyzed)
+                if valid_ids:
+                    active_tables = {tid: poly for tid, poly in tables.items() if tid in valid_ids}
+                else:
+                    active_tables = tables
 
             frame_events = []
-            for tid in tables:
+            for tid in active_tables:
                 clients = per_table[tid]["clients"]
                 servers = per_table[tid]["servers"]
-                state = sm.update(tid, len(clients), len(servers), t)
+                yolo_state = _majority_state(yolo_history.get(tid, ())) if state_source == "yolo" else None
+                if yolo_state:
+                    state = yolo_state
+                    sm.state[tid] = state
+                    det = yolo_last_det.get(tid)
+                    conf_max = float(det["conf"]) if det else 0.0
+                    tracker_ids = [det["track_id"]] if det and det.get("track_id") is not None else []
+                    occupied = int(state == "table_occupee")
+                else:
+                    state = sm.update(tid, len(clients), len(servers), t,
+                                      table_evidence=table_evidence.get(tid, False))
+                    conf_max = max((c["conf"] for c in clients), default=0.0)
+                    tracker_ids = [c["track_id"] for c in clients if c["track_id"] is not None]
+                    occupied = int(len(clients) > 0)
                 state_counter[state] += 1
-                conf_max = max((c["conf"] for c in clients), default=0.0)
                 event = build_event(
                     restaurant_id=RESTAURANT_ID,
                     camera_id=CAMERA_ID,
@@ -306,22 +527,30 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
                     person_count=len(clients) + len(servers),
                     client_count=len(clients),
                     server_count=len(servers),
-                    is_occupied=int(len(clients) > 0),
+                    is_occupied=occupied,
                     confidence_score=round(conf_max, 3),
                     table_state=state,
-                    tracker_ids=[c["track_id"] for c in clients if c["track_id"] is not None],
+                    tracker_ids=tracker_ids,
                     source=source_label,
                 )
                 events.append(event)
                 frame_events.append(event)
 
-            analyzed += 1
             if on_frame is not None:
-                annotated = draw_annotations(frame, tables, sm.state, dets)
+                active_states = {tid: sm.state[tid] for tid in active_tables}
+                ignored = {tid: poly for tid, poly in tables.items() if tid not in active_tables}
+                display_dets = list(dets)
+                for tid, bucket in per_table.items():
+                    for d in bucket["clients"] + bucket["servers"]:
+                        if d.get("sticky"):
+                            display_dets.append(d)
+                annotated = draw_annotations(frame, active_tables, active_states, display_dets, ignored_tables=ignored)
                 info = {
                     "frame_id": frame_id, "analyzed": analyzed, "video_time_s": t,
                     "video_fps": fps, "width": fw, "height": fh,
-                    "detections": dets, "states": dict(sm.state),
+                    "detections": dets, "states": dict(active_states),
+                    "active_table_ids": list(active_tables.keys()),
+                    "ignored_table_ids": [tid for tid in tables if tid not in active_tables],
                 }
                 if on_frame(annotated, frame_events, info) is False:
                     break
@@ -333,6 +562,9 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
 
     cap.release()
     wall_s = max(time.time() - t0, 1e-9)
+    valid_ids = _validate_zones(zone_votes, analyzed) if validate_zones else set(tables.keys())
+    if not valid_ids:
+        valid_ids = set(tables.keys())
     stats = {
         "source": str(source_label),
         "tables_profile": tables_profile,
@@ -349,6 +581,10 @@ def process_source(source, model_path=MODEL_PATH, conf=CONF_MIN, sample_fps=SAMP
         "detections_by_class": dict(det_counter),
         "events_by_state": dict(state_counter),
         "n_events": len(events),
+        "active_table_ids": sorted(valid_ids),
+        "ignored_table_ids": sorted([tid for tid in tables if tid not in valid_ids]),
+        "zone_validation": bool(validate_zones),
+        "state_source": state_source,
     }
     return events, stats
 
@@ -383,6 +619,8 @@ def run(args):
         max_frames=args.max_frames,
         on_frame=on_frame if (args.show or args.save_video) else None,
         tables_profile=args.tables_profile,
+        validate_zones=args.validate_zones,
+        state_source=args.state_source,
     )
 
     with open(out_path, "w", encoding="utf-8") as f:
@@ -411,9 +649,13 @@ def build_parser():
     p.add_argument("--min-dwell", type=float, default=MIN_DWELL_S, help="sejour min avant debarrassage (s)")
     p.add_argument("--grace", type=float, default=DEBARRASSE_GRACE_S, help="delai client parti (s)")
     p.add_argument("--max-frames", type=int, default=0)
-    p.add_argument("--tables-profile", default=DEFAULT_TABLES_PROFILE,
-                   choices=sorted(TABLES_PROFILES),
-                   help="calibration des tables pour cette camera (cctv_resto = video CCTV du projet)")
+    p.add_argument("--tables-profile", default="auto",
+                   choices=["auto"] + available_table_profiles(),
+                   help="calibration des tables (auto = zones_<source>.json si disponible)")
+    p.add_argument("--validate-zones", action="store_true",
+                   help="ignore les zones sans evidence de table (utile seulement si profil calibre pour cette video)")
+    p.add_argument("--state-source", choices=["logic", "yolo"], default="logic",
+                   help="yolo = etats pris directement des classes table_* detectees")
     p.add_argument("--show", action="store_true")
     p.add_argument("--save-video", default=None)
     return p
